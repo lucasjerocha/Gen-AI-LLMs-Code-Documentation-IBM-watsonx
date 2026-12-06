@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+
+# Local Python environments and bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Notebook editor/runtime artifacts
+.ipynb_checkpoints/
