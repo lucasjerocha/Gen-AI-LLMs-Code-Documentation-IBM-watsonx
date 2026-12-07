@@ -18,7 +18,7 @@ Repository of the code, notebooks, datasets, and saved results associated with t
 
 ## Q&A datasets
 
-`SmallScale_LLM/TrainingData/qa_stakeholders_5000.json` is the prompt-tuning dataset. `SmallScale_LLM/TrainingData/qa_stakeholders_5000_avaliacao.jsonl` is the companion dataset for the factuality evaluation workflow. The DeepSeek generation notebook writes to `qa_stakeholder_generated.json`.
+`SmallScale_LLM/TrainingData/qa_stakeholders_5550.json` is the prompt-tuning dataset. `SmallScale_LLM/TrainingData/qa_stakeholders_5550_avaliacao.jsonl` is the companion dataset for the factuality evaluation workflow. The DeepSeek generation notebook writes to `qa_stakeholder_generated.json`.
 
 ## Q&A factuality evaluation
 

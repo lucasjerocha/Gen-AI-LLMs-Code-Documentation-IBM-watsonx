@@ -36,7 +36,7 @@ DEFAULT_INPUT = (
     REPO_ROOT
     / "SmallScale_LLM"
     / "TrainingData"
-    / "qa_stakeholders_5000_avaliacao.jsonl"
+    / "qa_stakeholders_5550_avaliacao.jsonl"
 )
 DEFAULT_OUTPUT = REPO_ROOT / "Evaluation_Tests" / "qa_pair_eval_outputs"
 RUBRIC_FIELDS = (
@@ -389,7 +389,7 @@ def build_parser() -> argparse.ArgumentParser:
     score = subparsers.add_parser("score", help="Score with RAGAS Faithfulness")
     score.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     score.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
-    score.add_argument("--model", default="gpt-4o-mini")
+    score.add_argument("--model", default="gpt-5.4-mini")
     score.add_argument("--limit", type=int, default=60, help="Stratified pilot limit")
     score.add_argument("--all", action="store_true", help="Score every input record")
     score.add_argument("--confirm-full-run", action="store_true")
