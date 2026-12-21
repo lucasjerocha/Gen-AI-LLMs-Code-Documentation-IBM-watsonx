@@ -1,101 +1,50 @@
 # Generative AI for stakeholder management in projects
 
-Repository of the code, notebooks, datasets, and saved results associated with the study of generative AI for stakeholder management in projects. It includes IBM Granite prompt tuning, LLaMA 4 with retrieval-augmented generation (RAG), and general model benchmarks.
+This repository contains the data, notebooks and analysis materials for a design science study of two domain-adapted language model configurations for project stakeholder management. The workflow can be applied in another project context by replacing the source literature, case scenarios and connected IBM watsonx assets.
 
-## Repository map
+## Research workflow
 
-| Path | Contents |
-| --- | --- |
-| `SmallScale_LLM/` | Granite prompt-tuning notebooks, deployment notebook, and training data. |
-| `LargeScale_LLM/` | LLaMA 4 RAG notebook and Chroma database artifacts. |
-| `GeneralBenchmark/` | Benchmark notebook and saved model result files. |
-| `Evaluation_Tests/` | Statistical evaluation notebook and Q&A factuality evaluation script. |
-| `Final Results/` | Consolidated evaluation workbooks. |
-| `Benchmark_AUTOAI_Results/` | Benchmark result reports. |
-| `Knowledge Base/` | Systematic literature review workbook. |
+1. **Build the domain corpus.** Use the systematic literature review workbook in `Knowledge Base/SLR_PRISMA_ARTICLES.xlsx` to identify the eligible papers. Place the 170 source PDFs in a local directory and set `SLR_PDF_DIR` to that directory. The PDFs are not included in this repository.
 
-`SmallScale_LLM/chosen_prompt_tuning.ipynb` contains the adopted Granite prompt-tuning configuration. `SmallScale_LLM/prompt_tuning_test_1.ipynb` contains the first experiment.
+2. **Prepare the synthetic Q&A set.** Run `SmallScale_LLM/TrainingData/QandA_generation_DeepSeek.ipynb` to create stakeholder-management question and answer pairs from the literature. The notebook uses DeepSeek R1 Distill 70B through watsonx and writes `qa_pairs_stakeholder_generated.json`. `qa_stakeholders_5550.json` is the candidate set. The 5,000-pair tuning input is `qa_stakeholders_5000.json`.
 
-## Study data and offline analysis
+3. **Adapt the small model.** Upload the 5,000-pair JSON file as a watsonx data asset, set `WATSONX_TRAINING_ASSET_ID`, and run `SmallScale_LLM/chosen_prompt_tuning.ipynb`. The notebook configures Granite 13B Instruct prompt tuning with seven epochs and a learning rate of 0.0001. `prompt_tuning_test_1.ipynb` contains the earlier experiment.
 
-Run from the repository root with NumPy and SciPy installed.
+4. **Build the large RAG model.** Run `LargeScale_LLM/ragLlama.ipynb` with the literature PDF directory and IBM watsonx credentials. It splits text into 1,024-character chunks with 256-character overlap, embeds them with `intfloat/multilingual-e5-large`, retrieves five passages per question and calls LLaMA 4 Maverick 17B.
 
-```powershell
-python Evaluation_Tests/study.py audit
-python Evaluation_Tests/study.py panel
-```
+5. **Apply the models to a new project.** Replace the 14 case prompts and practitioner responses in `Final Results/Results_Models+Humans.xlsx` with scenarios from the new project. The Granite and LLaMA inference notebooks read their questions from that workbook and use the shared prompt in `Final Results/system_prompt.txt`. The notebooks save generated responses in `Final Results/`.
 
-The audit uses five binary labels per pair. The panel reports criterion means, standard deviations, Friedman and Kruskal-Wallis and six weight settings. See [data sources and calculation conventions](Evaluation_Tests/data_sources.md).
+6. **Conduct expert assessment.** Anonymize and randomize the practitioner and model responses, then have the expert panel score each response on the five dimensions in the manuscript. The rating workbook and panel analysis files are in `Final Results/` and `Evaluation_Tests/`. The manuscript's repeated-measures analysis was run in SPSS v27. The repository also includes offline descriptive, Friedman, Kruskal–Wallis and weighted-value calculations.
 
-Both inference notebooks load the 14 prompts directly from `Final Results/Results_Models+Humans.xlsx` and use the shared prompt in `Final Results/system_prompt.txt`.
+## Environment setup
 
-## Model notebooks
-
-Open notebooks from their own directory. Configure the relevant variables from `.env.example` in a local `.env`. For retrieval, point `SLR_PDF_DIR` at the directory of 170 source PDFs. For Granite, upload `SmallScale_LLM/TrainingData/qa_stakeholders_5000.json` as a watsonx data asset and set its ID. Deployment uses the tuned model asset in the configured space. Model access and service charges depend on the IBM account.
-
-## Q&A datasets
-
-`qa_stakeholders_5550.json` contains the candidate pool. The companion `qa_stakeholders_5550_avaliacao.jsonl` supplies questions, answers and contexts for scoring. Join scores by record and input fingerprint. The DeepSeek notebook writes new generations to `qa_pairs_stakeholder_generated.json`.
-
-## Optional two-reviewer workflow
-
-The workflow scores each evaluation record with RAGAS `Faithfulness`, samples records with scores of at least `0.90`, and prepares blinded files for two independent reviewers. Review preparation accepts model-identified RAGAS runs. Each reviewer labels all five criteria below as `pass`, `fail`, or `uncertain`, adding a note for each `fail` or `uncertain` label.
-
-| Criterion | Pass means |
-| --- | --- |
-| `source_page_verified` | The cited article and page are the source of the supplied context. |
-| `question_answerable_from_context` | The context contains enough information to answer the question. |
-| `all_material_claims_supported` | Each material factual claim in the response is supported by the context. |
-| `no_contradiction` | The response does not reverse or contradict the source's meaning. |
-| `question_response_aligned_and_complete` | The response answers the question and neither text is materially truncated or mismatched. |
-
-A reviewer passes a pair only when all five criteria pass. A `fail` on any criterion makes that review a fail; otherwise an unresolved criterion makes it uncertain. The combined acceptance rule is a RAGAS Faithfulness score of at least `0.90` followed by `pass` on all five manual criteria from both reviewers. Disagreement between the two reviewers is sent for documented adjudication.
-
-### Install
-
-From the repository root, create and activate an environment and install the project dependencies:
+From the repository root, create an environment and install the listed packages:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
 
-For the separate Q&A factuality workflow, set `OPENAI_API_KEY` in a local `.env` file. Never commit a real API key or include it in reviewer files.
+Set the IBM watsonx URL, API key, project ID, space ID and model or data asset IDs used by the selected notebooks in the local `.env` file. Set `SLR_PDF_DIR` to the local directory containing the 170 source PDFs. Model access and API usage may incur charges.
 
-### Run
+## Q&A evaluation materials
 
-Start with a 60-record stratified pilot:
+`SmallScale_LLM/TrainingData/qa_stakeholders_5550_avaliacao.jsonl` contains the 5,550 question, answer and context records used by the RAGAS workflow. `Evaluation_Tests/qa_pair_eval_pipeline.py` scores records with RAGAS Faithfulness and can prepare and aggregate blinded two-reviewer files. Set `OPENAI_API_KEY` for its scoring stage. Run `python Evaluation_Tests/qa_pair_eval_pipeline.py --help` to view the commands.
 
-```powershell
-python Evaluation_Tests\qa_pair_eval_pipeline.py score --limit 60 --output-dir Evaluation_Tests/runs/pilot
-```
+`Evaluation_Tests/qa_pair_eval_outputs/manual_audit_500_pairs.xlsx` contains the completed five-criterion manual audit. `Evaluation_Tests/study.py audit` summarizes that audit together with the measured RAGAS scores. `Evaluation_Tests/study.py panel` summarizes the expert rating workbook.
 
-Score the full dataset after the pilot:
+## Repository map
 
-```powershell
-python Evaluation_Tests\qa_pair_eval_pipeline.py score --all --confirm-full-run
-```
+| Path | Contents |
+| --- | --- |
+| `SmallScale_LLM/` | Granite prompt tuning, inference and Q&A generation notebooks. |
+| `LargeScale_LLM/` | LLaMA 4 RAG notebook and Chroma artifacts. |
+| `GeneralBenchmark/` | General model benchmark notebook and saved results. |
+| `Evaluation_Tests/` | Q&A evaluation workflow, audit data and offline analysis. |
+| `Final Results/` | Scenario responses, expert ratings and shared prompt. |
+| `Knowledge Base/` | Systematic literature review workbook. |
+| `Benchmark_AUTOAI_Results/` | Saved model benchmark reports. |
 
-Prepare a stratified sample of up to 500 qualifying records for the two reviewers:
-
-```powershell
-python Evaluation_Tests\qa_pair_eval_pipeline.py prepare-review --input SmallScale_LLM\TrainingData\qa_stakeholders_5550_avaliacao.jsonl --scores Evaluation_Tests\runs\qa\ragas_scores.jsonl --output-dir Evaluation_Tests\runs\qa --threshold 0.90 --sample-size 500 --reviewers 2
-```
-
-Share `manual_review_validator_1.csv` and `manual_review_validator_2.csv` with the respective reviewers. After both files are complete, aggregate the reviews:
-
-```powershell
-python Evaluation_Tests\qa_pair_eval_pipeline.py aggregate-review --review-dir Evaluation_Tests\runs\qa --reviewers 2
-```
-
-Evaluation outputs are written to `Evaluation_Tests/runs/qa/`. The scoring stage makes API calls; review preparation and aggregation operate on files.
-
-## Project dependencies
-
-Install the libraries used across the notebooks and evaluation workflow with `pip install -r requirements.txt`.
-
-## Credentials
-
-Keep API keys in a local `.env` file. The `.env` file is ignored by Git; `.env.example` contains the variable name without a real key.
-<!-- Repository maintenance refresh: 2026-12-21 -->
+Keep credentials in a local `.env` file. The file is ignored by Git.
