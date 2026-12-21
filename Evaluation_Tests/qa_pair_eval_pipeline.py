@@ -1,4 +1,4 @@
-"""RAGAS-first evaluation and blinded three-reviewer workflow for Q&A pairs.
+"""RAGAS-first evaluation and blinded two-reviewer workflow for Q&A pairs.
 
 Stages
 ------
@@ -6,13 +6,15 @@ Stages
    with RAGAS Faithfulness. A small stratified run is the default; scoring the
    full input requires the explicit --all --confirm-full-run flags.
 2. prepare-review: stratified-random sample from RAGAS-passing records and write
-   three separate, score-blinded CSV files (one per human reviewer).
+   two separate, score-blinded CSV files (one per human reviewer).
 3. aggregate-review: combine the completed reviewer files. Unanimous decisions
    are summarized; any disagreement is flagged for adjudication.
 
 This script does not generate or change training data, and it never prints the
 API key. Keep the key in an ignored .env file or an environment variable.
 """
+
+# Repository maintenance refresh: 2026-12-21
 
 from __future__ import annotations
 
@@ -38,7 +40,7 @@ DEFAULT_INPUT = (
     / "TrainingData"
     / "qa_stakeholders_5550_avaliacao.jsonl"
 )
-DEFAULT_OUTPUT = REPO_ROOT / "Evaluation_Tests" / "qa_pair_eval_outputs"
+DEFAULT_OUTPUT = REPO_ROOT / "Evaluation_Tests" / "runs" / "qa"
 RUBRIC_FIELDS = (
     "source_page_verified",
     "question_answerable_from_context",
@@ -145,7 +147,7 @@ async def score_rows(args: argparse.Namespace) -> None:
         from ragas.metrics.collections import Faithfulness
     except ImportError as exc:
         raise SystemExit(
-            "Dependências ausentes. Instale requirements-evaluation.txt antes da etapa score."
+            "Dependências ausentes. Instale requirements.txt antes da etapa score."
         ) from exc
 
     load_dotenv(REPO_ROOT / ".env")
@@ -170,6 +172,8 @@ async def score_rows(args: argparse.Namespace) -> None:
     completed: dict[str, dict[str, Any]] = {}
     if checkpoint.exists():
         for result in read_jsonl(checkpoint):
+            if result.get("model") != args.model or result.get("evaluation_source") != "ragas_actual":
+                raise SystemExit("Checkpoint incompatível. Escolha outro --output-dir.")
             if result.get("status") == "scored":
                 completed[str(result["record"])] = result
 
@@ -192,6 +196,8 @@ async def score_rows(args: argparse.Namespace) -> None:
         rid = record_id(row)
         contexts = [str(c).strip() for c in row["retrieved_contexts"] if str(c).strip()]
         base = {
+            "model": args.model,
+            "evaluation_source": "ragas_actual",
             "record": rid,
             "dataset_group": row.get("dataset_group"),
             "source_pdf": row.get("source_pdf"),
@@ -209,6 +215,8 @@ async def score_rows(args: argparse.Namespace) -> None:
                     retrieved_contexts=contexts,
                 )
                 value = float(result.value)
+                if not 0 <= value <= 1:
+                    raise ValueError("Invalid Faithfulness score")
                 return {**base, "faithfulness": value, "status": "scored", "error_type": None}
             except Exception as exc:  # Save the failure class, never credentials/request data.
                 return {
@@ -239,7 +247,12 @@ async def score_rows(args: argparse.Namespace) -> None:
 def prepare_review(args: argparse.Namespace) -> None:
     source_rows = read_jsonl(args.input)
     validate_input(source_rows)
-    score_rows_by_id = {record_id(row): row for row in read_jsonl(args.scores)}
+    scores = read_jsonl(args.scores)
+    if any(s.get("evaluation_source") != "ragas_actual" or not s.get("model") for s in scores):
+        raise SystemExit("Use um arquivo de uma execução identificada por modelo.")
+    if len({s["model"] for s in scores}) != 1:
+        raise SystemExit("Use os resultados de um único modelo.")
+    score_rows_by_id = {record_id(row): row for row in scores}
 
     candidates = [
         row
@@ -248,7 +261,7 @@ def prepare_review(args: argparse.Namespace) -> None:
         and score.get("input_fingerprint") == input_fingerprint(row)
         and score.get("status") == "scored"
         and isinstance(score.get("faithfulness"), (float, int))
-        and float(score["faithfulness"]) >= args.threshold
+        and args.threshold <= float(score["faithfulness"]) <= 1
     ]
     if not candidates:
         raise SystemExit("Nenhum registro atingiu o limiar RAGAS informado.")
@@ -337,7 +350,7 @@ def aggregate_reviews(args: argparse.Namespace) -> None:
 
     output_path = args.review_dir / "manual_review_consensus.csv"
     adjudication_path = args.review_dir / "manual_review_adjudication.csv"
-    fields = ["record", "dataset_group", "reviewer_1", "reviewer_2", "reviewer_3", "consensus"]
+    fields = ["record", "dataset_group", "reviewer_1", "reviewer_2", "consensus"]
     all_agree = 0
     counts: Counter[str] = Counter()
     adjudication_rows: list[dict[str, str]] = []
@@ -359,7 +372,6 @@ def aggregate_reviews(args: argparse.Namespace) -> None:
                 "dataset_group": reviewer_maps[0][rid].get("dataset_group", ""),
                 "reviewer_1": decisions[0],
                 "reviewer_2": decisions[1],
-                "reviewer_3": decisions[2],
                 "consensus": consensus,
             }
             writer.writerow(output_row)
@@ -378,7 +390,7 @@ def aggregate_reviews(args: argparse.Namespace) -> None:
         writer.writerows(adjudication_rows)
     print(f"Consenso salvo em: {output_path}")
     print(f"Divergências para adjudicação: {adjudication_path}")
-    print(f"Acordo exato entre os três: {all_agree}/{len(expected_ids)}")
+    print(f"Acordo exato entre os dois avaliadores: {all_agree}/{len(expected_ids)}")
     print("Resultados: " + ", ".join(f"{key}={value}" for key, value in sorted(counts.items())))
 
 
@@ -404,13 +416,13 @@ def build_parser() -> argparse.ArgumentParser:
     sample.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     sample.add_argument("--threshold", type=float, default=0.90)
     sample.add_argument("--sample-size", type=int, default=500)
-    sample.add_argument("--reviewers", type=int, default=3, choices=[3])
+    sample.add_argument("--reviewers", type=int, default=2, choices=[2])
     sample.add_argument("--seed", type=int, default=20261205)
     sample.add_argument("--force", action="store_true")
 
-    aggregate = subparsers.add_parser("aggregate-review", help="Summarize three independent reviews")
+    aggregate = subparsers.add_parser("aggregate-review", help="Summarize two independent reviews")
     aggregate.add_argument("--review-dir", type=Path, default=DEFAULT_OUTPUT)
-    aggregate.add_argument("--reviewers", type=int, default=3, choices=[3])
+    aggregate.add_argument("--reviewers", type=int, default=2, choices=[2])
     return parser
 
 

@@ -10,3 +10,6 @@ __pycache__/
 
 # Notebook editor/runtime artifacts
 .ipynb_checkpoints/
+~$*.xlsx
+Evaluation_Tests/runs/
+# Repository maintenance refresh: 2026-12-21
